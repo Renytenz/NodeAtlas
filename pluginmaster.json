@@ -5,7 +5,7 @@
     "Punchline": "Unspoiled and legendary gathering nodes on the map, with spawn times.",
     "Description": "Lists every unspoiled and legendary Miner and Botanist node with its spawn window, and marks the ones that are currently up on the world map using the game's gathering node icons. Hovering a marker shows the materials and the time left to gather them.",
     "InternalName": "NodeAtlas",
-    "AssemblyVersion": "1.0.1.0",
+    "AssemblyVersion": "1.0.2.0",
     "RepoUrl": "https://github.com/Renytenz/NodeAtlas",
     "IconUrl": "https://raw.githubusercontent.com/Renytenz/NodeAtlas/main/icon.png",
     "ApplicableVersion": "any",
@@ -18,8 +18,8 @@
     "DownloadLinkInstall": "https://github.com/Renytenz/NodeAtlas/releases/latest/download/NodeAtlas.zip",
     "DownloadLinkUpdate": "https://github.com/Renytenz/NodeAtlas/releases/latest/download/NodeAtlas.zip",
     "DownloadLinkTesting": "https://github.com/Renytenz/NodeAtlas/releases/latest/download/NodeAtlas.zip",
-    "LastUpdate": 1796936363,
-    "Changelog": "Adds the plugin icon.",
+    "LastUpdate": 1796939895,
+    "Changelog": "Fix: the plugin icon is now kept after installation.",
     "CanUnloadAsync": true,
     "AcceptsFeedback": false
   }
