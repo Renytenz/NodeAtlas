@@ -1,0 +1,10 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+
+# Local packaging artefacts
+.publish-stage/
+repo/NodeAtlas.zip
