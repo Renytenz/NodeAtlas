@@ -1,8 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using Dalamud.Game.Addon.Lifecycle;
-using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
@@ -18,14 +16,11 @@ public sealed class Plugin : IDalamudPlugin
     private const string CommandName = "/nodeatlas";
     private const string LogTag = "[NodeAtlas]";
 
-    private const int MaxModeAttempts = 4;
-
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly IClientState clientState;
     private readonly IPlayerState playerState;
     private readonly ICommandManager commandManager;
     private readonly IChatGui chatGui;
-    private readonly IAddonLifecycle addonLifecycle;
     private readonly IFramework framework;
     private readonly IGameGui gameGui;
     private readonly IObjectTable objectTable;
@@ -33,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly NodeDatabase database;
     private readonly NodeTracker tracker;
+    private readonly MapOverlay overlay;
     private readonly WindowSystem windowSystem = new("NodeAtlas");
     private readonly MainWindow mainWindow;
     private readonly ConfigWindow configWindow;
@@ -41,13 +37,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private long lastTick;
     private uint lastTerritory;
-
-    private string lastSignature = string.Empty;
-    private int placedCount;
-    private bool fallbackPlaced;
-    private int fallbackBaseline;
-    private int modeAttempts;
-    private bool modeLogged;
+    private bool overlayEnabled;
 
     internal Configuration Configuration { get; }
 
@@ -62,7 +52,6 @@ public sealed class Plugin : IDalamudPlugin
         IPlayerState playerState,
         ICommandManager commandManager,
         IChatGui chatGui,
-        IAddonLifecycle addonLifecycle,
         IFramework framework,
         IGameGui gameGui,
         IObjectTable objectTable,
@@ -73,7 +62,6 @@ public sealed class Plugin : IDalamudPlugin
         this.playerState = playerState;
         this.commandManager = commandManager;
         this.chatGui = chatGui;
-        this.addonLifecycle = addonLifecycle;
         this.framework = framework;
         this.gameGui = gameGui;
         this.objectTable = objectTable;
@@ -83,6 +71,7 @@ public sealed class Plugin : IDalamudPlugin
 
         this.database = new NodeDatabase(dataManager, log);
         this.tracker = new NodeTracker(this.database);
+        this.overlay = new MapOverlay();
 
         this.mainWindow = new MainWindow(this);
         this.configWindow = new ConfigWindow(this);
@@ -97,9 +86,6 @@ public sealed class Plugin : IDalamudPlugin
 
         this.pluginInterface.UiBuilder.Draw += this.DrawWindows;
         this.framework.Update += this.OnFrameworkUpdate;
-        this.addonLifecycle.RegisterListener(AddonEvent.PreShow, "Map", this.OnMapPreShow);
-        this.addonLifecycle.RegisterListener(AddonEvent.PostShow, "Map", this.OnMapShown);
-        this.addonLifecycle.RegisterListener(AddonEvent.PostHide, "Map", this.OnMapHidden);
 
         if (this.Configuration.ShowMainWindow)
             this.mainWindow.IsOpen = true;
@@ -112,14 +98,11 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
-        this.addonLifecycle.UnregisterListener(AddonEvent.PreShow, "Map", this.OnMapPreShow);
-        this.addonLifecycle.UnregisterListener(AddonEvent.PostShow, "Map", this.OnMapShown);
-        this.addonLifecycle.UnregisterListener(AddonEvent.PostHide, "Map", this.OnMapHidden);
         this.framework.Update -= this.OnFrameworkUpdate;
         this.pluginInterface.UiBuilder.Draw -= this.DrawWindows;
         this.commandManager.RemoveHandler(CommandName);
 
-        MapMarkers.ClearGathering();
+        this.overlay.Dispose();
         this.windowSystem.RemoveAllWindows();
 
         this.log.Information($"{LogTag} Unloaded.");
@@ -129,37 +112,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawWindows()
         => this.windowSystem.Draw();
-
-    private void OnMapPreShow(AddonEvent type, AddonArgs args)
-    {
-        // Best effort, before the map is drawn: switch it into gathering log mode directly.
-        if (!this.Configuration.ReopenInGatheringLogMode)
-            return;
-
-        if (this.tracker.Active.Count == 0)
-            return;
-
-        MapMarkers.ForceGatheringLogType();
-    }
-
-    private void OnMapShown(AddonEvent type, AddonArgs args)
-    {
-        // A fresh map: redo the marker work on the next tick, once the addon is ready.
-        this.lastSignature = string.Empty;
-        this.placedCount = 0;
-        this.fallbackPlaced = false;
-        this.modeLogged = false;
-    }
-
-    private void OnMapHidden(AddonEvent type, AddonArgs args)
-    {
-        // A new map session: allow the mode switch again so it keeps working as you reopen the map.
-        this.modeAttempts = 0;
-        this.placedCount = 0;
-        this.fallbackPlaced = false;
-        this.lastSignature = string.Empty;
-        this.modeLogged = false;
-    }
 
     private void OnFrameworkUpdate(IFramework framework)
     {
@@ -178,138 +130,30 @@ public sealed class Plugin : IDalamudPlugin
 
         var territory = this.clientState.TerritoryType;
         if (territory != this.lastTerritory)
-        {
             this.lastTerritory = territory;
-            this.modeAttempts = 0;
-            this.placedCount = 0;
-            this.fallbackPlaced = false;
-            this.lastSignature = string.Empty;
-            this.modeLogged = false;
-        }
 
         this.tracker.Refresh(territory);
 
         if (this.Configuration.PrintChatMessages)
             this.AnnounceNewNodes();
 
-        if (!this.Configuration.PlaceMarkers)
+        // The overlay has to be enabled from the main thread, which this callback is.
+        if (!this.overlayEnabled)
         {
-            if (this.placedCount > 0)
-            {
-                MapMarkers.ClearGathering();
-                this.placedCount = 0;
-            }
-
-            return;
+            this.overlay.Enable();
+            this.overlayEnabled = true;
         }
 
-        if (MapMarkers.IsMapVisible())
-            this.UpdateMapMarkers();
-    }
+        this.overlay.IsVisible = this.Configuration.PlaceMarkers;
 
-    // ------------------------------------------------------------- map markers
-
-    private void UpdateMapMarkers()
-    {
         var nodes = this.GetMarkedNodes();
-        if (nodes.Count == 0)
-        {
-            this.ClearMarkers();
-            return;
-        }
-
-        var openMapId = MapMarkers.CurrentMapId();
-        if (openMapId == 0)
-            return;
-
-        // Only mark the map the player is actually in, not one opened from the map list.
-        var playerMapId = this.clientState.MapId;
-        if (playerMapId != 0 && openMapId != playerMapId)
-        {
-            this.ClearMarkers();
-            return;
-        }
-
-        // The temp gathering markers are only drawn in gathering log mode, and switching it on an
-        // open map does not work, so reopen the map in that mode - a few attempts at most.
-        if (this.Configuration.ReopenInGatheringLogMode
-         && !MapMarkers.IsGatheringLogMode()
-         && this.modeAttempts < MaxModeAttempts)
-        {
-            ++this.modeAttempts;
-            if (MapMarkers.ReopenAsGatheringLog())
-            {
-                this.log.Information($"{LogTag} Reopening map in gathering log mode (attempt {this.modeAttempts}).");
-                return;
-            }
-        }
-
-        var hour = this.tracker.CurrentHour;
-        // Refresh once per second so the countdown in the tooltip actually ticks.
-        var refreshBucket = Environment.TickCount64 / 1000;
-        var signature = $"{this.tracker.Signature}:{refreshBucket}:"
-                      + $"{(this.Configuration.OnlyCurrentJob ? this.CurrentGatherJob()?.ToString() : "all")}";
-
-        var needsPlacement = signature != this.lastSignature
-                          || this.placedCount != nodes.Count
-                          || (this.placedCount > 0 && MapMarkers.TempMarkerCount() == 0);
-
-        if (needsPlacement)
-        {
-            this.placedCount = MapMarkers.PlaceGathering(openMapId, nodes, hour);
-
-            if (this.placedCount == nodes.Count)
-                this.lastSignature = signature;
-        }
-
-        if (!this.modeLogged && MapMarkers.IsGatheringLogMode() && this.placedCount > 0)
-        {
-            this.modeLogged = true;
-            this.log.Information($"{LogTag} Gathering log mode active, {this.placedCount} marker(s) placed on map {openMapId}.");
-        }
-
-        if (this.Configuration.UseFallbackMarkers)
-            this.PlaceFallbackMarkers(nodes);
+        var signature = $"{territory}:{string.Join(',', nodes.Select(node => node.BaseId))}";
+        this.overlay.SetNodes(signature, nodes);
     }
 
-    /// <summary>
-    /// Regular map markers, drawn even on a normally opened map. Added once per map session because
-    /// the agent cannot remove individual entries again.
-    /// </summary>
-    private void PlaceFallbackMarkers(IReadOnlyList<GatheringNode> nodes)
-    {
-        if (this.fallbackPlaced && MapMarkers.MapMarkerCount() >= this.fallbackBaseline + nodes.Count)
-            return;
+    // ------------------------------------------------------------- markers
 
-        var baseline = MapMarkers.MapMarkerCount();
-        if (baseline + nodes.Count > 120)
-            return;
-
-        var added = 0;
-        foreach (var node in nodes)
-        {
-            if (MapMarkers.AddWorldMarker(node))
-                ++added;
-        }
-
-        if (added != nodes.Count)
-            return;
-
-        this.fallbackBaseline = baseline;
-        this.fallbackPlaced = true;
-    }
-
-    private void ClearMarkers()
-    {
-        this.lastSignature = string.Empty;
-        if (this.placedCount == 0)
-            return;
-
-        MapMarkers.ClearGathering();
-        this.placedCount = 0;
-    }
-
-    /// <summary> Active nodes that should be drawn, honouring the job filter. </summary>
+    /// <summary> Nodes that should be drawn, honouring the job filter. </summary>
     internal List<GatheringNode> GetMarkedNodes()
     {
         var active = this.tracker.Active;
@@ -322,9 +166,6 @@ public sealed class Plugin : IDalamudPlugin
 
         foreach (var node in active)
         {
-            if (node.IconId == 0)
-                continue;
-
             if (onlyCurrentJob && node.Job != job!.Value)
                 continue;
 
@@ -362,13 +203,12 @@ public sealed class Plugin : IDalamudPlugin
         var first = this.tracker.Active.FirstOrDefault();
         var nodePart = first == null
             ? "no active node"
-            : $"first {first.ItemSummary()} internal {first.InternalX},{first.InternalY} map {first.MapX:F1},{first.MapY:F1}";
+            : $"first {first.ItemSummary()} at {first.MapX:F1},{first.MapY:F1}";
 
-        return $"territory {this.clientState.TerritoryType}, player map {this.clientState.MapId}, open map {MapMarkers.CurrentMapId()} | "
-             + $"active {this.tracker.Active.Count}, marked {this.GetMarkedNodes().Count}, placed {this.placedCount}, "
-             + $"temp {MapMarkers.TempMarkerCount()}, map markers {MapMarkers.MapMarkerCount()}, fallback {this.fallbackPlaced} | "
-             + $"visible {MapMarkers.IsMapVisible()}, mode {MapMarkers.CurrentMapType()}, attempts {this.modeAttempts}, "
-             + $"{this.tracker.CurrentHour:D2}:00 ET | {nodePart}";
+        return $"territory {this.clientState.TerritoryType}, map {this.clientState.MapId} | "
+             + $"active {this.tracker.Active.Count}, marked {this.GetMarkedNodes().Count}, "
+             + $"overlay markers {this.overlay.MarkerCount}, visible {this.overlay.IsVisible} | "
+             + $"job {this.CurrentGatherJob()?.ToString() ?? "none"}, {this.tracker.CurrentHour:D2}:00 ET | {nodePart}";
     }
 
     private void AnnounceNewNodes()
@@ -404,16 +244,11 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         this.gameGui.OpenMapWithMapLink(node.TerritoryId, node.MapId, node.WorldPosition);
-        this.modeAttempts = 0;
-        this.lastSignature = string.Empty;
     }
 
     internal void SaveConfiguration()
     {
         this.pluginInterface.SavePluginConfig(this.Configuration);
-        this.lastSignature = string.Empty;
-        this.placedCount = 0;
-        this.fallbackPlaced = false;
 
         if (this.Configuration.ShowMainWindow)
             this.mainWindow.IsOpen = true;
@@ -456,4 +291,3 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 }
-

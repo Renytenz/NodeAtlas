@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -22,6 +22,9 @@ internal sealed class GatheringNode
     /// <summary> Names of the materials that can be gathered here. </summary>
     public IReadOnlyList<string> ItemNames { get; init; } = [];
 
+    /// <summary> Row id of the GatheringType sheet for this node, 0 = mining, 1 = quarrying, 2 = logging, 3 = harvesting. </summary>
+    public byte GatheringTypeRowId { get; init; }
+
     public GatherJob Job { get; init; }
     public bool IsLegendary { get; init; }
     public ushort Radius { get; init; }
@@ -39,6 +42,18 @@ internal sealed class GatheringNode
 
     public uint MapId { get; init; }
     public uint IconId { get; init; }
+
+    /// <summary> Map marker icon, matching the ids the game uses for gathering point markers. </summary>
+    public uint MarkerIconId
+        => this.GatheringTypeRowId switch
+        {
+            0 => 60438, // mining
+            1 => 60437, // quarrying
+            2 => 60433, // logging
+            3 => 60432, // harvesting
+            5 => 60445, // spearfishing
+            _ => 60438,
+        };
 
     public bool IsUp(int hour)
         => this.Uptime.IsUp(hour);
@@ -66,3 +81,4 @@ internal static class MapMath
     public static int IntegerToInternal(int coordinate, double markerScale)
         => (int)(coordinate - 100 - 2048 / markerScale) / 2;
 }
+

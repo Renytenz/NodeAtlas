@@ -1,4 +1,4 @@
-﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
 namespace NodeAtlas.Windows;
@@ -25,8 +25,6 @@ internal sealed class ConfigWindow : Window
         ImGui.Separator();
 
         changed |= Toggle("Show nodes on the map", config.PlaceMarkers, value => config.PlaceMarkers = value);
-        changed |= Toggle("Open map in gathering log mode", config.ReopenInGatheringLogMode, value => config.ReopenInGatheringLogMode = value);
-        changed |= Toggle("Also add regular map markers", config.UseFallbackMarkers, value => config.UseFallbackMarkers = value);
         changed |= Toggle("Only mark my current gathering job", config.OnlyCurrentJob, value => config.OnlyCurrentJob = value);
 
         ImGui.Separator();
@@ -54,4 +52,3 @@ internal sealed class ConfigWindow : Window
         return true;
     }
 }
-

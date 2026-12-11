@@ -1,4 +1,4 @@
-# Builds NodeAtlas, packages the release zip and updates the Dalamud repository manifest.
+﻿# Builds NodeAtlas, packages the release zip and updates the Dalamud repository manifest.
 #
 # Usage:
 #   powershell -File .\publish.ps1 -Owner your-github-username
@@ -52,7 +52,8 @@ if (Test-Path $stage) {
 }
 
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-Copy-Item $dll, $manifest, $deps $stage
+# every DLL in the output, so package dependencies such as KamiToolKit are shipped too
+Get-ChildItem $release -Filter *.dll | Copy-Item -Destination $stage
 
 $icon = Join-Path $repoDir "icon.png"
 if (Test-Path $icon) {
@@ -95,5 +96,6 @@ Write-Host "  1. Upload repo\pluginmaster.json to $Owner/$Repo (root, branch mai
 Write-Host "  2. Create a release tagged v$version with repo\NodeAtlas.zip attached as NodeAtlas.zip"
 Write-Host "  3. In game: /xlplugins -> Settings -> Experimental -> Custom Plugin Repositories"
 Write-Host "     Add: https://raw.githubusercontent.com/$Owner/$Repo/main/pluginmaster.json"
+
 
 

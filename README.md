@@ -5,9 +5,9 @@
 A Dalamud plugin for Final Fantasy XIV that lists every unspoiled and legendary **Miner** and
 **Botanist** node with its spawn window, and marks the ones that are up right now on the world map.
 
-The game only gives you a direction arrow on the minimap. NodeAtlas puts the game's gathering node
-icons on the map for the nodes that are currently up, with a hover tooltip showing the materials
-and the real time left to gather them.
+The game only gives you a direction arrow on the minimap. NodeAtlas puts gathering node icons on
+the map for the nodes that are currently up, with a hover tooltip showing the materials and the real
+time left to gather them.
 
 ## Install
 
@@ -24,10 +24,10 @@ Then install **NodeAtlas** from `/xlplugins`. Updates are delivered through the 
 
 - **Node list** (`/nodeatlas`): what is up now in the current area with a live countdown, and what
   is coming up next with its Eorzea window.
-- **Map markers** for active nodes, using the game's own gathering icons (pickaxe for Miner,
-  hatchet for Botanist) with a hover tooltip: materials, node kind, time left.
+- **Map markers** for active nodes: pickaxe icon for Miner, hatchet for Botanist, with a hover
+  tooltip showing materials, node kind, coordinates and the time left.
 - **Chat announcements** (off by default) when a node becomes available.
-- Filter to your current gathering job, if you want.
+- Optional filter to your current gathering job.
 
 ## Commands
 
@@ -40,9 +40,7 @@ Then install **NodeAtlas** from `/xlplugins`. Updates are delivered through the 
 
 ## Settings
 
-- Show nodes on the map (master switch)
-- Open map in gathering log mode
-- Also add regular map markers (fallback)
+- Show nodes on the map
 - Only mark my current gathering job
 - List nodes that are not up yet
 - Show diagnostics line
@@ -59,20 +57,24 @@ bundled data to go stale:
 | `GatheringPointTransient` -> `GatheringRarePopTimeTable` | spawn windows (only timed nodes carry it) |
 | `ExportedGatheringPoint` | world position and radius |
 | `GatheringSubCategory` | Folklore requirement, separates legendary from unspoiled |
-| `GatheringType` | pickaxe / hatchet icon ids |
+| `GatheringType` | map marker icon ids |
 | `GatheringItem` / `Item` | material names for the tooltip |
 
 Eorzea time is derived from the system clock: **one Eorzea hour is 175 real seconds, so an Eorzea
-day is 70 real minutes**. Remaining window time is computed in Eorzea minutes and converted to real
+day is 70 real minutes**. Remaining window time is computed in Eorzea minutes, converted to real
 seconds, then shown as `3m 38s`.
 
-Markers are placed through `AgentMap::AddGatheringTempMarker` (FFXIVClientStructs) after switching
-the map into gathering log mode, with `AddMapMarker` as a fallback. Map coordinates use
-`Map.SizeFactor / 100` as the scale and subtract the map offsets.
+Map markers are drawn with [KamiToolKit](https://github.com/MidoriKami/KamiToolKit)'s map overlay.
+The overlay attaches its own node tree to the game's `AreaMap` addon and positions it from the
+addon's live map parameters; each marker converts world coordinates to map pixels with:
 
-**Known limitation:** the game only draws gathering markers in its gathering-log map mode. That
-mode does not always take effect when the plugin reopens the map, in which case the fallback icons
-appear without a tooltip. `/nodeatlas debug` reports `mode 2` when the tooltips are active.
+```
+pixel = world * (SizeFactor / 100) + Offset * (SizeFactor / 100 - 1) + (1024, 1024)
+```
+
+Because these are real collidable UI nodes, the game renders them and handles hover through its own
+tooltip manager. The plugin never touches the map's mode or view, so opening the map does not move
+or re-center it.
 
 ## Build
 
@@ -83,9 +85,6 @@ restored from NuGet):
 dotnet build .\NodeAtlas\NodeAtlas.csproj -c Release
 ```
 
-Outputs into `NodeAtlas\bin\Release`: `NodeAtlas.dll`, `NodeAtlas.json` (generated manifest) and
-`NodeAtlas\latest.zip`.
-
 ## Project layout
 
 ```
@@ -94,11 +93,17 @@ NodeAtlas/
   Configuration.cs       persisted settings
   NodeFormat.cs          tooltip and countdown formatting
   Gathering/             sheet parsing, uptime bitfields, Eorzea time, node tracker
-  Map/MapMarkers.cs      native map markers via FFXIVClientStructs
+  Map/MapOverlay.cs      KamiToolKit map overlay markers
   Windows/               ImGui node list and settings windows
 ```
 
+## Licence
+
+**AGPL-3.0-or-later.** This plugin links
+[KamiToolKit](https://github.com/MidoriKami/KamiToolKit), licensed under the GNU Affero General
+Public License v3, so this plugin is distributed under the same licence. See [LICENSE](LICENSE).
+
 ## Publishing
 
-`publish.ps1` rebuilds, packages the release zip (including `icon.png`) and stamps
-`repo\pluginmaster.json` with the new version and download links. See `README-PUBLISH.md`.
+`publish.ps1` rebuilds, packages the release zip (plugin, dependencies and `icon.png`) and stamps
+`repo/pluginmaster.json` with the new version and download links. See `README-PUBLISH.md`.

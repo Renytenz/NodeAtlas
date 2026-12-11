@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Plugin.Services;
@@ -145,6 +145,7 @@ internal sealed class NodeDatabase
                 TerritoryId   = territoryId,
                 PlaceName     = point.PlaceName.ValueNullable?.Name.ToString() ?? $"Node {baseId}",
                 ItemNames     = names,
+                GatheringTypeRowId = gatheringTypeId,
                 Job           = gatherJob,
                 IsLegendary   = isLegendary,
                 Radius        = coordinateData.Radius == 0 ? (ushort)10 : coordinateData.Radius,
@@ -207,3 +208,4 @@ internal sealed class NodeDatabase
         return info;
     }
 }
+

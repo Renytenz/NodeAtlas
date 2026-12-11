@@ -3,16 +3,14 @@
 A Dalamud plugin for Final Fantasy XIV that lists every unspoiled and legendary **Miner** and
 **Botanist** node with its spawn window, and marks the ones that are up right now on the world map.
 
-Markers use the game's own gathering node icons (different for Miner and Botanist, the same icons
-the Gathering Log uses). Hovering a marker shows the materials at that node and the time left to
-gather them.
+Markers are drawn with [KamiToolKit](https://github.com/MidoriKami/KamiToolKit)'s map overlay as
+real UI nodes inside the map, so the game itself renders them and shows the hover tooltip.
 
 ## Features
 
-- Node list window with every timed node in the current area: what is up now with the time left,
-  and what is coming up with the Eorzea hour of its next window.
-- Map markers placed automatically when you open the map, only for nodes that are currently up.
-- Hover tooltip: material names, node kind and coordinates, and the real time left.
+- Node list window with what is up now (live countdown) and what is coming up with its Eorzea window.
+- Map markers for active nodes: pickaxe icon for Miner, hatchet for Botanist.
+- Hover tooltip: materials, node kind, coordinates and the real time left.
 - Optional chat announcement when a node becomes available.
 
 ## Commands
@@ -26,9 +24,7 @@ gather them.
 
 ## Settings
 
-- Show nodes on the map (master switch)
-- Open map in gathering log mode
-- Also add regular map markers (fallback)
+- Show nodes on the map
 - Only mark my current gathering job
 - List nodes that are not up yet
 - Show diagnostics line
@@ -36,65 +32,51 @@ gather them.
 
 ## How it works
 
-Node data is read from the game sheets at startup, the same data GatherBuddy parses. There is no
-dependency on GatherBuddy, and no bundled data to go stale:
+Node data is read from the game sheets at startup, the same data GatherBuddy parses, so there is no
+bundled data to go stale:
 
-- `GatheringPoint` / `GatheringPointBase` вЂ” which nodes exist, their gathering job and materials
-- `GatheringPointTransient` -> `GatheringRarePopTimeTable` вЂ” the spawn windows. Only time limited
-  nodes carry this table, which is exactly the unspoiled and legendary set.
-- `ExportedGatheringPoint` вЂ” world position and radius per node
-- `GatheringSubCategory` вЂ” Folklore requirement, used to separate legendary from unspoiled
-- `GatheringType` вЂ” the pickaxe/hatchet icon ids
-- `GatheringItem` / `Item` вЂ” the material names shown in the tooltip
+| Sheet | Used for |
+| --- | --- |
+| `GatheringPoint` / `GatheringPointBase` | which nodes exist, job, materials |
+| `GatheringPointTransient` -> `GatheringRarePopTimeTable` | spawn windows (only timed nodes carry it) |
+| `ExportedGatheringPoint` | world position and radius |
+| `GatheringSubCategory` | Folklore requirement, separates legendary from unspoiled |
+| `GatheringType` | map marker icon ids |
+| `GatheringItem` / `Item` | material names for the tooltip |
 
-Eorzea time comes from the system clock (one Eorzea hour is 175 real seconds) and is compared
-against each node's hour bitfield.
+Eorzea time comes from the system clock: **one Eorzea hour is 175 real seconds, so an Eorzea day is
+70 real minutes**. Remaining window time is computed in Eorzea minutes, converted to real seconds,
+and shown as `3m 38s`.
 
-Markers are placed through `AgentMap::AddGatheringTempMarker` with the marker tooltip, and the map
-is opened in gathering log mode (`MapType.GatheringLog`) because that is the only mode in which the
-game draws gathering node icons. As a fallback the nodes are also written into the regular map
-marker array via `AgentMap::AddMapMarker`, which a normally opened map draws.
-
-Marker coordinates use the same conversion the game uses: `Map.SizeFactor / 100` as the scale, and
-the map offsets subtracted after conversion.
-
-## Troubleshooting
-
-`/nodeatlas debug` prints:
+Each active node gets a `MapMarkerNode` from KamiToolKit's map overlay controller. The overlay
+attaches its own node tree to the game's `AreaMap` addon, positions it from the addon's live map
+parameters, and the marker converts world coordinates to map pixels using the `Map` sheet:
 
 ```
-territory 398, player map 212, open map 212 | active 1, marked 1, placed 1, temp 1, map markers 12 |
-visible True, mode 2, attempts 1, 06:00 ET | first Gold Ore internal 608,319 map 34.7,28.9
+pixel = world * (SizeFactor / 100) + Offset * (SizeFactor / 100 - 1) + (1024, 1024)
 ```
 
-- `marked 0` вЂ” no matching timed node is up here according to the sheets.
-- `mode 2` вЂ” gathering log mode is active, which is what draws the icons.
-- `mode 0` with `attempts 3` вЂ” the map could not be switched into gathering log mode; the regular
-  markers are then the only ones drawn.
+Because the markers are real collidable nodes, hover is handled by the game's own tooltip manager -
+no dependence on the map being in gathering-log mode, and the map view is never moved.
 
-## Building
+## Build
 
-Requires .NET SDK 10+ and a Dalamud installation.
+Requires .NET SDK 10+ and a Dalamud installation (the `Dalamud.NET.Sdk/15.0.0` MSBuild SDK is
+restored from NuGet):
 
-```pwsh
+```powershell
 dotnet build .\NodeAtlas\NodeAtlas.csproj -c Release
 ```
 
-Output in `NodeAtlas\bin\Release`: `NodeAtlas.dll`, `NodeAtlas.json`, `NodeAtlas\latest.zip`.
+Outputs `NodeAtlas.dll`, the generated manifest, and `KamiToolKit.dll` which ships alongside it.
 
-## Installing locally
+## Licence
 
-Copy `NodeAtlas.dll`, `NodeAtlas.json` and `NodeAtlas.deps.json` to
+**AGPL-3.0-or-later.** This plugin links [KamiToolKit](https://github.com/MidoriKami/KamiToolKit),
+which is licensed under the GNU Affero General Public License v3, so this plugin is distributed
+under the same licence. See [LICENSE](../LICENSE).
 
-```
-%APPDATA%\XIVLauncher\devPlugins\NodeAtlas\1.0.1.0\
-```
+## Publishing
 
-then enable it in `/xlplugins` under dev plugins.
-
-## Publishing updates
-
-See `README-PUBLISH.md` in the repository root. In short: bump the version, run
-`powershell -File .\publish.ps1 -Owner <your-github-name>`, upload `repo\pluginmaster.json` and attach
-`repo\NodeAtlas.zip` to a new release.
-
+`publish.ps1` rebuilds, packages the release zip (plugin, dependencies and `icon.png`) and stamps
+`repo\pluginmaster.json` with the new version and download links.

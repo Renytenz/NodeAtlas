@@ -1,4 +1,4 @@
-﻿using Dalamud.Configuration;
+using Dalamud.Configuration;
 
 namespace NodeAtlas;
 
@@ -8,15 +8,6 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary> Master switch for the map markers. </summary>
     public bool PlaceMarkers { get; set; } = true;
-
-    /// <summary>
-    /// Reopen the map in gathering log mode so the game draws the gathering node icons with their
-    /// hover tooltips. This is what the Gathering Log itself uses.
-    /// </summary>
-    public bool ReopenInGatheringLogMode { get; set; } = true;
-
-    /// <summary> Additionally add regular map markers, which a normally opened map also draws. </summary>
-    public bool UseFallbackMarkers { get; set; } = true;
 
     /// <summary> Only mark nodes matching the gathering job the player currently has. </summary>
     public bool OnlyCurrentJob { get; set; } = false;
@@ -33,5 +24,3 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary> Show a diagnostic line in the node list window. </summary>
     public bool ShowDiagnostics { get; set; } = true;
 }
-
-
