@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KamiToolKit.UI.Overlays.MapOverlay;
@@ -46,31 +46,39 @@ internal sealed class NodeMarker : MapMarkerNode
 
 /// <summary>
 /// Owns the KamiToolKit map overlay controller and the marker nodes for the current territory.
+/// Nothing here may be used before <c>KamiToolKitLibrary.InitializeAsync</c> has completed, so the
+/// controller is only created on <see cref="Enable"/>.
 /// </summary>
 internal sealed class MapOverlay : IDisposable
 {
-    private readonly MapOverlayController controller = new();
     private readonly List<NodeMarker> markers = [];
 
+    private MapOverlayController? controller;
     private string signature = string.Empty;
-    private bool enabled;
 
     public bool IsVisible
     {
-        get => this.controller.IsVisible;
-        set => this.controller.IsVisible = value;
+        get => this.controller?.IsVisible ?? false;
+        set
+        {
+            if (this.controller is not null)
+                this.controller.IsVisible = value;
+        }
     }
 
     public int MarkerCount
         => this.markers.Count;
 
-    /// <summary> Enables the overlay. Must run on the main thread. </summary>
+    public bool IsEnabled
+        => this.controller is not null;
+
+    /// <summary> Creates and enables the overlay. Must run on the main thread, after initialisation. </summary>
     public void Enable()
     {
-        if (this.enabled)
+        if (this.controller is not null)
             return;
 
-        this.enabled = true;
+        this.controller = new MapOverlayController();
         this.controller.Enable();
     }
 
@@ -80,31 +88,32 @@ internal sealed class MapOverlay : IDisposable
     /// </summary>
     public void SetNodes(string newSignature, IReadOnlyList<GatheringNode> nodes)
     {
-        if (newSignature == this.signature)
+        var active = this.controller;
+        if (active is null || newSignature == this.signature)
             return;
 
         this.signature = newSignature;
 
         foreach (var marker in this.markers)
-            this.controller.RemoveMarker(marker);
+            active.RemoveMarker(marker);
 
         this.markers.Clear();
 
         foreach (var node in nodes)
         {
             var marker = new NodeMarker { Source = node };
-            this.controller.AddMarker(marker);
+            active.AddMarker(marker);
             this.markers.Add(marker);
         }
     }
 
     public void Dispose()
     {
-        this.controller.Dispose();
+        // The controller disposes any remaining markers and detaches its nodes.
+        this.controller?.Dispose();
+        this.controller = null;
 
         this.markers.Clear();
         this.signature = string.Empty;
-        this.enabled = false;
     }
 }
-

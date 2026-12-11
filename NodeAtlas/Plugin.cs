@@ -1,10 +1,12 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using KamiToolKit;
 using NodeAtlas.Gathering;
 using NodeAtlas.Map;
 using NodeAtlas.Windows;
@@ -28,7 +30,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly NodeDatabase database;
     private readonly NodeTracker tracker;
-    private readonly MapOverlay overlay;
+    private MapOverlay? overlay;
+    private Task? kitInitTask;
+    private bool kitReady;
+    private bool kitFailed;
     private readonly WindowSystem windowSystem = new("NodeAtlas");
     private readonly MainWindow mainWindow;
     private readonly ConfigWindow configWindow;
@@ -37,7 +42,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private long lastTick;
     private uint lastTerritory;
-    private bool overlayEnabled;
 
     internal Configuration Configuration { get; }
 
@@ -71,7 +75,6 @@ public sealed class Plugin : IDalamudPlugin
 
         this.database = new NodeDatabase(dataManager, log);
         this.tracker = new NodeTracker(this.database);
-        this.overlay = new MapOverlay();
 
         this.mainWindow = new MainWindow(this);
         this.configWindow = new ConfigWindow(this);
@@ -102,7 +105,20 @@ public sealed class Plugin : IDalamudPlugin
         this.pluginInterface.UiBuilder.Draw -= this.DrawWindows;
         this.commandManager.RemoveHandler(CommandName);
 
-        this.overlay.Dispose();
+        this.overlay?.Dispose();
+        this.overlay = null;
+
+        if (this.kitReady && !this.kitFailed)
+        {
+            try
+            {
+                KamiToolKitLibrary.Dispose();
+            }
+            catch (Exception ex)
+            {
+                this.log.Error($"{LogTag} KamiToolKit disposal failed: {ex}");
+            }
+        }
         this.windowSystem.RemoveAllWindows();
 
         this.log.Information($"{LogTag} Unloaded.");
@@ -137,18 +153,67 @@ public sealed class Plugin : IDalamudPlugin
         if (this.Configuration.PrintChatMessages)
             this.AnnounceNewNodes();
 
-        // The overlay has to be enabled from the main thread, which this callback is.
-        if (!this.overlayEnabled)
+        this.UpdateOverlay(territory);
+    }
+
+    /// <summary>
+    /// KamiToolKit must be initialised before any of its types are touched, and initialisation is
+    /// asynchronous. Until it completes nothing from the library may be constructed: doing so left
+    /// half built nodes behind that crashed the GC finaliser and took the game down.
+    /// </summary>
+    private void UpdateOverlay(uint territory)
+    {
+        if (this.kitFailed)
+            return;
+
+        if (!this.kitReady)
         {
-            this.overlay.Enable();
-            this.overlayEnabled = true;
+            this.kitInitTask ??= KamiToolKitLibrary.InitializeAsync(this.pluginInterface, "NodeAtlas");
+
+            if (this.kitInitTask.IsFaulted)
+            {
+                this.kitFailed = true;
+                this.log.Error($"{LogTag} KamiToolKit initialisation failed, map markers disabled: {this.kitInitTask.Exception}");
+                return;
+            }
+
+            if (!this.kitInitTask.IsCompletedSuccessfully)
+                return;
+
+            this.kitReady = true;
+
+            try
+            {
+                this.overlay = new MapOverlay();
+                this.overlay.Enable();
+                this.log.Information($"{LogTag} Map overlay enabled.");
+            }
+            catch (Exception ex)
+            {
+                this.kitFailed = true;
+                this.log.Error($"{LogTag} Could not create the map overlay, markers disabled: {ex}");
+                return;
+            }
         }
 
-        this.overlay.IsVisible = this.Configuration.PlaceMarkers;
+        if (this.overlay is null)
+            return;
 
-        var nodes = this.GetMarkedNodes();
-        var signature = $"{territory}:{string.Join(',', nodes.Select(node => node.BaseId))}";
-        this.overlay.SetNodes(signature, nodes);
+        try
+        {
+            this.overlay.IsVisible = this.Configuration.PlaceMarkers;
+
+            var nodes = this.GetMarkedNodes();
+            var signature = $"{territory}:{string.Join(',', nodes.Select(node => node.BaseId))}";
+            this.overlay.SetNodes(signature, nodes);
+        }
+        catch (Exception ex)
+        {
+            this.kitFailed = true;
+            this.log.Error($"{LogTag} Map marker update failed, markers disabled: {ex}");
+            this.overlay.Dispose();
+            this.overlay = null;
+        }
     }
 
     // ------------------------------------------------------------- markers
@@ -207,7 +272,8 @@ public sealed class Plugin : IDalamudPlugin
 
         return $"territory {this.clientState.TerritoryType}, map {this.clientState.MapId} | "
              + $"active {this.tracker.Active.Count}, marked {this.GetMarkedNodes().Count}, "
-             + $"overlay markers {this.overlay.MarkerCount}, visible {this.overlay.IsVisible} | "
+             + $"overlay {this.overlay?.MarkerCount ?? 0} markers, visible {this.overlay?.IsVisible ?? false}, "
+             + $"kit {(this.kitFailed ? "failed" : this.kitReady ? "ready" : "starting")} | "
              + $"job {this.CurrentGatherJob()?.ToString() ?? "none"}, {this.tracker.CurrentHour:D2}:00 ET | {nodePart}";
     }
 
@@ -291,3 +357,6 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 }
+
+
+

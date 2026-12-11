@@ -56,7 +56,7 @@ parameters, and the marker converts world coordinates to map pixels using the `M
 pixel = world * (SizeFactor / 100) + Offset * (SizeFactor / 100 - 1) + (1024, 1024)
 ```
 
-Because the markers are real collidable nodes, hover is handled by the game's own tooltip manager -
+KamiToolKit is initialised asynchronously before the overlay is created; nothing from the library is\ntouched until that completes. Because the markers are real collidable nodes, hover is handled by\nthe game's own tooltip manager -
 no dependence on the map being in gathering-log mode, and the map view is never moved.
 
 ## Build

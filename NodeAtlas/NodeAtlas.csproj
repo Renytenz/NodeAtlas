@@ -8,11 +8,11 @@
 
     <RepoUrl>https://github.com/Renytenz/NodeAtlas</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/Renytenz/NodeAtlas/main/icon.png</IconUrl>
-    <Changelog>Map markers are now drawn as native UI nodes, so hover tooltips always work.</Changelog>
+    <Changelog>Fix crash: KamiToolKit is now initialised properly before the map overlay is used.</Changelog>
 
-    <Version>1.0.3.0</Version>
-    <AssemblyVersion>1.0.3.0</AssemblyVersion>
-    <FileVersion>1.0.3.0</FileVersion>
+    <Version>1.0.4.0</Version>
+    <AssemblyVersion>1.0.4.0</AssemblyVersion>
+    <FileVersion>1.0.4.0</FileVersion>
 
     <ApplicableVersion>any</ApplicableVersion>
     <Tags>gathering;miner;botanist;map;nodes;timers</Tags>
@@ -33,6 +33,7 @@
   </ItemGroup>
 
 </Project>
+
 
 
 
